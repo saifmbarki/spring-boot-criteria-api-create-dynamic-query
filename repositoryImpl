@@ -1,0 +1,63 @@
+/**
+* build a query for any entity with any columns where filters= filter
+*set max rows = maxrows
+*/
+
+public List<Map<String, Object>>  exportData(Integer filer,
+                                                 Class<?> entityClass,
+                                                 List<String> columns,
+                                                 int maxRows) {
+
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<?> root = cq.from(entityClass);
+        Map<String, From<?, ?>> joinCache = new HashMap<>();
+        // ---------- 1) SELECT DYNAMIQUE ----------
+        List<Selection<?>> selections = new ArrayList<>();
+        for (String col : columns) {
+            Path<?> path = resolvePath(root, col, joinCache);
+            selections.add(path.alias(col));
+        }
+        cq.multiselect(selections);
+        // ---------- 2) FILTERS ----------
+        List<Predicate> predicates = buildFilters(root, cb, joinCache, propertyId, chainId);
+        if (!predicates.isEmpty()) {
+            cq.where(predicates.toArray(new Predicate[0]));
+        }
+        // ---------- 3) EXECUTION ----------
+        List<Tuple> resultList = entityManager.createQuery(cq)
+                .setMaxResults(maxRows)
+                .getResultList();
+        // ---------- 4) CONVERT TUPLE → MAP ----------
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Tuple tuple : resultList) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (String col : columns) {
+                row.put(col, tuple.get(col));
+            }
+            rows.add(row);
+        }
+        return rows;
+    }
+    // ---------- RESOLVE PATH DYNAMIQUE ----------
+    private Path<?> resolvePath(Root<?> root, String column, Map<String, From<?, ?>> joinCache) {
+        String[] parts = column.split("\\.");
+        From<?, ?> from = root;
+        for (int i = 0; i < parts.length - 1; i++) {
+            String joinName = parts[i];
+            From<?, ?> finalFrom = from;
+            from = joinCache.computeIfAbsent(joinName, j -> finalFrom.join(joinName, JoinType.LEFT));
+        }
+        return from.get(parts[parts.length - 1]);
+    }
+
+    // ---------- BUILD FILTERS (filer) WHERE CLAUSE----------
+    private List<Predicate> buildFilters(Root<?> root, CriteriaBuilder cb,
+                                         Map<String, From<?, ?>> joinCache,
+                                         Integer propertyId, Integer chainId) {
+        List<Predicate> predicates = new ArrayList<>();
+        From<?, ?> filetrJoin = joinCache.computeIfAbsent("filter",
+                    j -> root.join("filetr", JoinType.LEFT));
+        predicates.add(cb.equal(filterJoin.get("id"), filter));
+        return predicates;
+        }
